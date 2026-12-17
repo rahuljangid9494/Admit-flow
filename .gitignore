@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+target/
+node_modules/
+dist/
+.idea/
+.vscode/
+*.log
+*.iml
+*.xlsx
+*.csv
+*.pem
+.DS_Store

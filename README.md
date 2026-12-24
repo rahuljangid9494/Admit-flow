@@ -1,8 +1,6 @@
 # AdmitFlow
 
-Admissions management for Ascent Academy. Week 1 provides the Spring Boot API,
-a React connection check and a local database. Application forms and admissions
-rules are planned for later milestones.
+Admissions management for Ascent Academy. Applicants can submit documents and track each decision. Staff can download files, verify them or reject them with a reason.
 
 ## Run locally
 
@@ -16,8 +14,7 @@ git clone https://github.com/rahuljangid9494/Admit-flow.git
 cd Admit-flow
 ```
 
-While the setup PR is open, run `git switch task/week1-setup` after cloning.
-After merge, use main.
+Until the Week 2 PR merges, run `git switch task/week2-applications` after cloning.
 
 Create a local .env once in the repository root. In PowerShell run:
 
@@ -50,9 +47,9 @@ On macOS/Linux use `./mvnw spring-boot:run` inside backend. Run from that
 directory so Spring can read ../.env. Flyway creates the admissions schema.
 Open http://localhost:8080/actuator/health and expect `{"status":"UP"}`.
 Health checks include PostgreSQL. Redis is reserved for future caching.
-All other API routes are denied until role-based access is implemented.
+Application routes are described below.
 
-### 3. Open the React status page
+### 3. Open the React application
 
 In a second terminal at the repository root:
 
@@ -62,8 +59,7 @@ npm ci
 npm run dev
 ```
 
-Open http://127.0.0.1:5173/ and press **Check again**. Expect **Online**.
-Vite proxies the health request to port 8080. If unavailable, verify the API
+Open the URL printed by Vite. Vite proxies /api and health requests to port 8080. If unavailable, verify the API
 first and check `docker compose logs postgres` from the root.
 
 Stop each server with Ctrl+C. Run `docker compose down` from the root to stop
@@ -80,3 +76,56 @@ the services and retain the database.
   `git switch -c task/short-description`. Open a pull request and get a
   teammate review before merging. Never commit passwords, applicant files,
   screenshots containing personal data or client documents.
+
+## Week 2 walkthrough
+
+Use invented data for local testing. From the repository root, after the API
+has started, create a local staff login with PowerShell:
+
+```powershell
+Get-Content local-reviewer.sql | docker compose exec -T postgres psql -U admitflow -d admitflow -v ON_ERROR_STOP=1
+```
+
+Each run creates a separate local reviewer. Save the printed credentials privately.
+Only a bcrypt password hash is stored. Keep real documents and credentials out of Git.
+
+1. Choose Apply. Enter the student and course details. Select two small PDFs or images
+   together and submit. Both filenames should show Pending.
+2. Copy the entire tracking code somewhere private. It gives read access to this
+   submission. It cannot be recovered from the database. Use Clear on a shared device.
+3. Open Staff review in a separate browser. Sign in, choose the applicant and download
+   each file. Verify one. Try rejecting the other without a reason, then enter a reason
+   and reject it. Sign out.
+4. In Track application, paste the code or press Refresh status. Check both decisions
+   and the rejection reason. Document verification is separate from admission.
+
+### API
+
+Get a CSRF token from GET /api/v1/auth/csrf. Keep the session cookie and send
+the token as X-CSRF-TOKEN on each POST. Use HTTPS outside local development.
+
+| Route under /api/v1 | Input and access |
+|---|---|
+| GET /health | Database readiness |
+| POST /applications | Multipart form with an application/json part named form and repeated documents parts. Returns id and private key. |
+| GET /applications/{id} | X-Application-Key header or a staff session for the same institution |
+| POST /auth/login | JSON username and password for a reviewer |
+| GET /applications | Staff queue for the signed-in institution |
+| GET /applications/{id}/documents/{docId} | Staff-only file download |
+| POST /applications/{id}/documents/{docId}/verify | Staff JSON with status VERIFIED or REJECTED and reason (required for rejection) |
+| POST /auth/logout | Invalidate session |
+
+### Decisions and integration notes
+
+- The public intake is for Ascent. Staff scope comes from the reviewer record.
+  ApplicationReviewTest covers a second institution. A shared staff directory
+  can replace the reviewer table when the team integrates its roles module.
+- The BRD does not name mandatory upload categories. This version accepts
+  1–5 PDF, JPEG or PNG files up to 5 MB each. The server checks signatures and
+  extensions. Files are stored as PostgreSQL bytea and downloaded as attachments.
+  Add malware scanning before using real applicant documents.
+- The applicant suggests a centre by name and selects a fee preference. Staff
+  enter scores separately. The UUID identifies a submission, not a student.
+  Student identity and duplicate checking belong to the separate team task.
+- Tracking codes combine the application UUID and a random key. Only the key
+  hash is stored. There is no password or access key in a URL.

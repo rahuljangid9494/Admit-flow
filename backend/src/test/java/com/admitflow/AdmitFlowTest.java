@@ -27,7 +27,12 @@ class AdmitFlowTest {
     }
 
     @Test
-    void exposesOnlyHealth(@Autowired TestRestTemplate client) {
+    void exposesHealthAndRestrictsEnvironment(@Autowired TestRestTemplate client) {
+        var missing = client.getForEntity("/api/v1/applications/00000000-0000-0000-0000-000000000000",
+                String.class);
+        assertThat(missing.getStatusCode().value()).isEqualTo(403);
+        var invalid = client.getForEntity("/api/v1/applications/invalid", String.class);
+        assertThat(invalid.getStatusCode().value()).isEqualTo(400);
         var health = client.getForEntity("/actuator/health", String.class);
         assertThat(health.getStatusCode().value()).isEqualTo(200);
         assertThat(health.getBody()).isEqualTo("{\"status\":\"UP\"}");

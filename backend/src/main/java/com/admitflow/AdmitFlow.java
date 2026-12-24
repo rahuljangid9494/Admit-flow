@@ -15,8 +15,11 @@ public class AdmitFlow {
 
     @Bean
     SecurityFilterChain security(HttpSecurity http) throws Exception {
+        // CSRF stays enabled. Application access is checked per record in the API.
         return http.authorizeHttpRequests(auth -> auth
-                .requestMatchers("/actuator/health").permitAll()
+                .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
+                .requestMatchers("/actuator/health", "/api/v1/health", "/api/v1/auth/**",
+                        "/api/v1/applications", "/api/v1/applications/**").permitAll()
                 .anyRequest().denyAll())
             .build();
     }

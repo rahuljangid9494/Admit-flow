@@ -56,6 +56,31 @@ class ApplicationReviewTest {
     }
 
     @Test
+    void staffSeeOnlyTheirCoursesAndLoseAccessWhenRoleIsRevoked() throws Exception {
+        db.update("insert into admissions.institution values ('north','North Academy')");
+        db.update("insert into admissions.staff_role values ('north','REVIEWER',true)");
+        db.update("insert into admissions.course(institution,name) values ('north','JEE Repeater')");
+        db.update("insert into admissions.reviewer(username,institution,password_hash) values ('north-user','north',?)",
+                new BCryptPasswordEncoder().encode("fixture"));
+        String sql = "select id::text from admissions.course where institution=? and name='JEE Repeater'";
+        String own = db.queryForObject(sql, String.class, "north");
+        String foreign = db.queryForObject(sql, String.class, "ascent");
+        String courses = "/api/v1/courses";
+        mvc.perform(get(courses)).andExpect(status().isForbidden());
+        mvc.perform(send("/api/v1/auth/login","{\"username\":\"north-user\",\"password\":\"fixture\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get(courses).session(session).param("institution","ascent"))
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(own));
+        mvc.perform(get(courses+"/"+own).session(session)).andExpect(status().isOk());
+        mvc.perform(get(courses+"/"+foreign).session(session).header("X-Institution-Id","ascent"))
+                .andExpect(status().isNotFound());
+        db.update("update admissions.staff_role set can_review=false where institution='north'");
+        mvc.perform(get(courses).session(session)).andExpect(status().isForbidden());
+        mvc.perform(get(API).session(session)).andExpect(status().isForbidden());
+    }
+
+    @Test
     void requiresDocumentsAndRollsBackInvalidFiles() throws Exception {
         int before = db.queryForObject("select count(*) from admissions.application", Integer.class);
         mvc.perform(multipart(API).file(form()).session(session).header("X-CSRF-TOKEN", csrf))
@@ -82,11 +107,17 @@ class ApplicationReviewTest {
         mvc.perform(send(first + "/verify", verify)).andExpect(status().isForbidden());
         mvc.perform(get(first)).andExpect(status().isForbidden());
         String hash = new BCryptPasswordEncoder().encode("fixture");
+        db.update("insert into admissions.institution values ('other','Test Academy')");
+        db.update("insert into admissions.staff_role values ('other','REVIEWER',true)");
         for (String institution : new String[]{"other","ascent"}) {
-            db.update("insert into admissions.reviewer values (?,?,?)", institution, institution, hash);
+            db.update("insert into admissions.reviewer(username,institution,password_hash) values (?,?,?)",
+                    institution, institution, hash);
             mvc.perform(send("/api/v1/auth/login", "{\"username\":\"" + institution + "\",\"password\":\"fixture\"}"))
                     .andExpect(status().isOk());
             if (institution.equals("other")) {
+                mvc.perform(get(API).session(session)).andExpect(jsonPath("$").isEmpty());
+                mvc.perform(get(uri).session(session).header("X-Application-Key",key))
+                        .andExpect(status().isNotFound());
                 mvc.perform(get(uri).session(session)).andExpect(status().isNotFound());
                 mvc.perform(get(first).session(session)).andExpect(status().isNotFound());
                 mvc.perform(send(first + "/verify", verify)).andExpect(status().isNotFound());

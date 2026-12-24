@@ -14,7 +14,7 @@ git clone https://github.com/rahuljangid9494/Admit-flow.git
 cd Admit-flow
 ```
 
-Until the Week 2 PR merges, run `git switch task/week2-applications` after cloning.
+Until the Week 2 PR merges, run `git switch task/week2-institutions` after cloning.
 
 Create a local .env once in the repository root. In PowerShell run:
 
@@ -118,8 +118,7 @@ the token as X-CSRF-TOKEN on each POST. Use HTTPS outside local development.
 ### Decisions and integration notes
 
 - The public intake is for Ascent. Staff scope comes from the reviewer record.
-  ApplicationReviewTest covers a second institution. A shared staff directory
-  can replace the reviewer table when the team integrates its roles module.
+  Flyway V3 links reviewers to roles and applications to courses by institution.
 - The BRD does not name mandatory upload categories. This version accepts
   1–5 PDF, JPEG or PNG files up to 5 MB each. The server checks signatures and
   extensions. Files are stored as PostgreSQL bytea and downloaded as attachments.
@@ -129,3 +128,28 @@ the token as X-CSRF-TOKEN on each POST. Use HTTPS outside local development.
   Student identity and duplicate checking belong to the separate team task.
 - Tracking codes combine the application UUID and a random key. Only the key
   hash is stored. There is no password or access key in a URL.
+
+## Week 2 institution isolation
+
+Start the API as above. Flyway applies V3 after the existing schema and uploads
+migrations. It keeps existing applications, courses and reviewer accounts.
+Each course belongs to one institution. Staff roles are identified by institution
+and role code together. The local reviewer script uses the REVIEWER role.
+
+After staff sign-in, GET /api/v1/courses lists the signed-in institution’s courses.
+GET /api/v1/courses/{id} returns 404 for a course at another institution.
+The server checks the current role on each request using the signed-in account.
+Passing a different institution in a header or query parameter cannot change it.
+
+To reproduce the isolation check from the repository root with Docker running:
+
+```powershell
+Set-Location backend
+.\mvnw.cmd "-Dtest=ApplicationReviewTest" test
+```
+
+The test creates another institution in a temporary PostgreSQL container. Both
+institutions offer JEE Repeater. The second institution’s reviewer sees just
+their own course, gets 200 for its ID and 404 for Ascent’s ID. Revoking review
+access also blocks the existing session. The document test verifies that the
+other institution cannot list, read, download or review Ascent submissions.

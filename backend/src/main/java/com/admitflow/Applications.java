@@ -63,6 +63,7 @@ public class Applications {
         if (!passwords.matches(login.password(), staff.hash())) throw new ResponseStatusException(UNAUTHORIZED);
         var session = request.getSession();
         request.changeSessionId();
+        session.setAttribute("reviewer", login.username());
         session.setAttribute("reviewInstitution", staff.institution());
     }
 
@@ -72,9 +73,29 @@ public class Applications {
     }
 
     private String institution(HttpSession session) {
-        var value = (String) session.getAttribute("reviewInstitution");
-        if (value == null) throw new ResponseStatusException(FORBIDDEN);
-        return value;
+        var username = (String) session.getAttribute("reviewer");
+        if (username == null) throw new ResponseStatusException(FORBIDDEN);
+        // Recheck permissions on every request so revocation takes effect immediately.
+        return db.sql("""
+                select r.institution from admissions.reviewer r
+                join admissions.staff_role s on s.institution=r.institution and s.code=r.role_code
+                where r.username=? and r.institution=? and s.can_review
+                """).params(username, session.getAttribute("reviewInstitution"))
+                .query(String.class).optional().orElseThrow(() -> new ResponseStatusException(FORBIDDEN));
+    }
+
+    @GetMapping("/courses")
+    List<Map<String,Object>> courses(HttpSession session) {
+        return db.sql("select id, name from admissions.course where institution=? order by name")
+                .param(institution(session)).query().listOfRows();
+    }
+
+    @GetMapping("/courses/{id}")
+    Map<String,Object> course(@PathVariable UUID id, HttpSession session) {
+        var rows = db.sql("select id, name from admissions.course where id=? and institution=?")
+                .params(id, institution(session)).query().listOfRows();
+        if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        return rows.getFirst();
     }
 
     private static byte[] hash(String key) {
@@ -134,11 +155,13 @@ public class Applications {
     @GetMapping("/applications/{id}")
     Map<String,Object> get(@PathVariable UUID id, @RequestHeader(value="X-Application-Key",required=false) String key,
                            HttpSession session) {
+        boolean staffSession = session.getAttribute("reviewer") != null;
+        String scope = staffSession || key == null ? institution(session) : ACADEMY;
         var query = db.sql("""
                 select id, student_name as "studentName", course, centre, submitted_at as "submittedAt"
                 from admissions.application where id=? and institution=?
                 """ + (key == null ? "" : " and access_hash=?"))
-                .params(id, key == null ? institution(session) : ACADEMY);
+                .params(id, scope);
         if (key != null) query = query.param(hash(key));
         var rows = query.query().listOfRows();
         if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);

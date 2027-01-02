@@ -153,3 +153,34 @@ institutions offer JEE Repeater. The second institution’s reviewer sees just
 their own course, gets 200 for its ID and 404 for Ascent’s ID. Revoking review
 access also blocks the existing session. The document test verifies that the
 other institution cannot list, read, download or review Ascent submissions.
+
+## Week 3 merit list and allotment
+
+Flyway V4 adds `asat_score` on `admissions.application`, `can_approve` on
+`admissions.staff_role` (seeding an `APPROVER` role per institution while
+keeping `REVIEWER` at `can_approve = false`), and the `allotment_round` and
+`allotment` tables.
+
+Sort order used by `AllotmentOrder` (BRD R10, R13 and Rule 3):
+1. Scored applicants before unscored/absent applicants
+2. Higher ASAT score first (0–240)
+3. Earlier `submitted_at` timestamp wins ties
+4. Application UUID ascending as the final deterministic tie-breaker
+
+Batch assignment fills up to 60 scored students into `STAR` and then opens
+regular batches (`REG-1`, `REG-2`, …) of 120 students each. Unscored applicants
+are placed in the lowest regular batch (`LOWEST-PENDING-ASAT` if none exists).
+
+| Route under /api/v1 | Input and access |
+|---|---|
+| POST /applications/{id}/score | Staff (`can_review`) records ASAT score (0–240 or null) |
+| POST /rounds | Staff (`can_review`) creates a draft round for a course and centre |
+| POST /rounds/{id}/run | Staff (`can_review`) runs deterministic allotment for a draft round |
+| POST /rounds/{id}/approve | Staff (`can_approve`) approves a round, recording username and timestamp |
+| GET /rounds/{id}/allotments | Staff (`can_review`) views round metadata and ranked allotments |
+| POST /allotments/{id}/accept | Applicant (`X-Application-Key`) accepts a seat once the round is approved |
+
+Unapproved results stay hidden on `GET /api/v1/applications/{id}` and
+`POST /api/v1/allotments/{id}/accept` returns 404 until an `APPROVER` approves
+the round. Run `.\mvnw.cmd verify` in `backend` with Docker running to execute
+both `AllotmentOrderTest` and `AllotmentRoundTest`.

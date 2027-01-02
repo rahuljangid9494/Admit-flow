@@ -20,7 +20,9 @@ public class AdmitFlow {
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
                 .requestMatchers("/actuator/health", "/api/v1/health", "/api/v1/auth/**",
                         "/api/v1/courses", "/api/v1/courses/*",
-                        "/api/v1/applications", "/api/v1/applications/**").permitAll()
+                        "/api/v1/applications", "/api/v1/applications/**",
+                        "/api/v1/rounds", "/api/v1/rounds/**",
+                        "/api/v1/allotments/**").permitAll()
                 .anyRequest().denyAll())
             .build();
     }

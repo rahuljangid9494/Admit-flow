@@ -173,6 +173,18 @@ public class Applications {
         result.put("documents", docs);
         result.put("status", docs.stream().anyMatch(d -> "REJECTED".equals(d.get("status"))) ? "REJECTED" :
                 docs.stream().allMatch(d -> "VERIFIED".equals(d.get("status"))) ? "VERIFIED" : "PENDING");
+        var allotment = db.sql("""
+                select al.id, al.round_id as "roundId", al.merit_rank as "rank",
+                       al.asat_score as "asatScore", al.batch_name as "batchName",
+                       r.status, r.approved_by as "approvedBy", r.approved_at as "approvedAt",
+                       al.accepted_at as "acceptedAt"
+                from admissions.allotment al
+                join admissions.allotment_round r on r.id = al.round_id
+                where al.application_id=?""" + (staffSession ? "" : " and r.status='APPROVED'") + """
+                order by r.approved_at desc nulls last, r.created_at desc
+                limit 1
+                """).param(id).query().listOfRows();
+        if (!allotment.isEmpty()) result.put("allotment", allotment.getFirst());
         return result;
     }
 
